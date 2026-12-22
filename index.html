@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PlaneScope | Experimental stress analysis</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f3ee;color:#182d39;font:15px/1.5 system-ui,sans-serif}header{background:#132e3b;color:white}main,header>div{max-width:1260px;margin:auto;padding:22px 4%}header>div,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}strong{font-size:23px;letter-spacing:-1px}strong span{color:#72dfc6}small,label,.sub{color:#506672;font-size:13px}header small{color:#bed5dd;letter-spacing:1px}nav{justify-content:start;border-bottom:1px solid #ccd6d6;gap:4px}button,select,input{font:inherit;color:inherit;border:1px solid #cad4d4;border-radius:7px;background:white;padding:9px 12px;cursor:pointer}button:hover{background:#dff4ef}nav button{background:none;border:none;border-radius:0;padding:12px 16px;border-bottom:3px solid transparent}button[aria-pressed=true]{color:#006c60;border-color:#008778;font-weight:650}h1{font-size:clamp(25px,3vw,36px);letter-spacing:-1.2px;margin:22px 0 4px}h2{font-size:17px;margin:0 0 14px}p{margin:5px 0 16px}.layout{display:grid;grid-template-columns:275px 1fr;gap:16px;margin-top:20px}.card,details{border:1px solid #dae0de;background:white;border-radius:14px;padding:20px;min-width:0}label{display:block;margin:10px 0}input,select{width:100%;display:block;margin-top:4px;font-size:16px;cursor:auto}input[type=range]{padding:0;accent-color:#007e70;cursor:pointer}hr{border:0;border-top:1px solid #dde5e5;margin:20px 0}.stats,.plots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.stats{grid-template-columns:repeat(auto-fit,minmax(158px,1fr));margin-bottom:14px}.metric{padding:13px 16px;background:#173846;color:white;border-radius:10px;font-size:13px}.metric b{display:block;font-size:21px;color:#98edda;font-weight:600;font-variant-numeric:tabular-nums}.metric small{color:#d3e4e8}svg{width:100%;display:block;font:13px system-ui;fill:#203d49}#circle{touch-action:none;cursor:crosshair}.note{background:#e0efeb;border-radius:9px;padding:14px;margin-top:14px;font-size:14px}.bad{color:#b02d15}.ok{color:#006858}details{margin:12px 0;overflow:auto}summary{cursor:pointer;font-weight:650}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:7px;border-bottom:1px solid #e0e6e6;text-align:right}td:first-child,th:first-child{text-align:left}footer{margin:25px 0;font-size:13px;color:#506672}.action{background:#006d61;color:white;border:none}.action:hover{background:#005148}
+@media(max-width:980px){.layout{grid-template-columns:1fr}.fields{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}}@media(max-width:660px){.plots{grid-template-columns:1fr}nav button{font-size:13px;padding:9px 7px}.stats{grid-template-columns:1fr 1fr}.metric{padding:10px}.metric b{font-size:18px}header small{font-size:11px}.card,details{padding:14px}td,th{padding:4px;font-size:12px}}
+</style>
+<header><div><strong>◩ &nbsp;Plane<span>Scope</span></strong><small>EMT 5203 &nbsp; / &nbsp; EXPERIMENTAL STRESS ANALYSIS</small></div></header>
+<main><nav><button>Plane stress</button><button>Strain rosettes</button><button>Validation</button></nav>
+<section id="workspace">
+<div class="row"><h1 id="title"></h1><button id="reset">↺ Reset example</button></div>
+<div class="layout"><aside class="card"><h2>Input data</h2><div id="fields" class="fields"></div><hr>
+<label>Plane normal θ (°)<input type="number" id="angle" step="any" value="45"></label>
+<input type="range" aria-label="Rotate normal" min="-90" max="90" step="0.1" id="slider">
+<div class="row sub"><span>−90°</span><span>0°</span><span>+90°</span></div><hr>
+<div class="row"><button id="principal">σ₁ plane</button><button id="shear">+τ max</button></div>
+<div id="gauge"></div></aside>
+<div><p role="alert" class="bad" id="error"></p><div id="results" aria-live="polite"></div></div></div>
+<div class="note">Tension is positive. Measure θ counterclockwise from +x to the outward normal n. Positive shear acts along +t on the +n face. On the circle, positive shear points up, so a physical rotation θ moves the stress point clockwise through 2θ. Directions repeat every 180°.</div>
+</section>
+<section id="checks" hidden></section><footer>PlaneScope &nbsp; / &nbsp; Small strains · Isotropic linear elasticity · Plane stress</footer></main>
+<script>
+const $=id=>document.getElementById(id), rad=Math.PI/180, {sin,cos,sqrt,atan2,hypot,abs}=Math
+const wrap=a=>((a%180+270)%180)-90
+function principal(x,y,s){
+ const m=(x+y)/2,d=(x-y)/2,r=hypot(d,s),a=r===0?null:wrap(atan2(s,d)/rad/2)
+ return {m,d,r,a,b:a===null?null:wrap(a+90),hi:m+r,lo:m-r}
+}
+function stress(x,y,s,angle){
+ const p=principal(x,y,s),u=2*(angle%180)*rad,k=p.d*cos(u)+s*sin(u)
+ return {...p,x,y,s,n:p.m+k,t:p.m-k,q:s*cos(u)-p.d*sin(u)}
+}
+function rosette(type,A,B,C,E,v,angle){
+ const ex=A,ey=type==='rect'?C:(2*(B+C)-A)/3,g=type==='rect'?2*B-A-C:2*(B-C)/sqrt(3)
+ const strain=principal(ex,ey,g/2),K=E/1000/(1-v*v)
+ return {...stress(K*(ex+v*ey),K*(ey+v*ex),K*(1-v)*g/2,angle),ex,ey,g,e1:strain.hi,e2:strain.lo,ea:strain.a,eb:strain.b}
+}
+const examples=[
+ ['Combined loading',[70,10,40,45],{hi:90,lo:-10,a:26.565051,b:-63.434949,r:50,n:80,t:0,q:-30},'The mean is 40 MPa and the half-difference is 30 MPa. The 30–40–50 triangle gives R = 50 MPa. Half of atan2(40,30) gives 26.565°. At 2θ = 90°, the normal increment is 40 and shear is −30 MPa.'],
+ ['Negative pure shear',[0,0,-32,-45],{hi:32,lo:-32,a:-45,b:45,r:32,n:32,t:-32,q:0},'The stress matrix has zero diagonal and off-diagonal entries of −32. Its eigenvalues are ±32 MPa. The vector (1, −1) is the tensile eigenvector, so the −45° plane carries 32 MPa with zero shear.'],
+ ['Rectangular gauges',['rect',450,200,-50,192,.2,0],{ex:450,ey:-50,g:0,e1:450,e2:-50,ea:0,eb:-90,hi:88,lo:8},'The 45° reading equals the average of the other two. Shear is zero, so x and y are principal axes. The modulus factor is 192 / (1000 × 0.96) = 0.2. Thus σ₁ = 0.2(450 − 10) = 88 and σ₂ = 0.2(−50 + 90) = 8 MPa.'],
+ ['Delta gauges',['delta',100,250,-50,120,.25,0],{ex:100,ey:100,g:346.410162,e1:273.205081,e2:-73.205081,ea:45,eb:-45,hi:32.627688,lo:-.627688},'The three readings average 100 µε. Equal x and y strains leave a 150 µε deviation at 60°, so γ/2 = 150/sin(120°) = 100√3 µε. Principal strains are 100 ± 100√3 µε at ±45°. Mean stress is 120 × 0.1 / 0.75 = 16 MPa and the radius is 120 × 0.1√3 / 1.25 = 16.627688 MPa.']
+]
+const fmt=(x,d=3)=>x===null?'Any':abs(x)>1e6||abs(x)>0&&abs(x)<.5*10**-d&&abs(x)>1e-10?x.toExponential(3):String(+x.toFixed(d))
+const teal='#007e70',orange='#c34e1c',gray='#8da2ab'
+const line=(x,y,X,Y,c=gray,w=1,extra='')=>'<line x1="'+x+'" y1="'+y+'" x2="'+X+'" y2="'+Y+'" stroke="'+c+'" stroke-width="'+w+'" '+extra+'/>'
+const label=(x,y,t,c='#203d49',align='middle')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+align+'" fill="'+c+'">'+t+'</text>'
+const dot=(x,y,c,r=5)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>'
+function arrow(x,y,X,Y,c){
+ const u=atan2(Y-y,X-x)
+ return line(x,y,X,Y,c,2.4)+[.45,-.45].map(a=>line(X,Y,X-7*cos(u+a),Y-7*sin(u+a),c,2.4)).join('')
+}
+let mode=0,p,scale,cx
+function circle(a){
+ scale=133/(abs(p.m)+p.r||1);cx=180+p.m*scale/2
+ const ox=cx-p.m*scale,R=p.r*scale,X=cx+(p.n-p.m)*scale,Y=156-p.q*scale
+ let h=''
+ for(let i=0;i<11;i++)h+=line(30+i*30,16,30+i*30,296,'#edf1f2')+line(15,6+i*30,345,6+i*30,'#edf1f2')
+ h+=arrow(12,156,347,156,gray)+arrow(ox,298,ox,12,gray)+label(ox+9,17,'τ',gray,'start')+label(344,177,'σ')
+ h+='<circle cx="'+cx+'" cy="156" r="'+R+'" stroke="'+teal+'" fill="#007e700b" stroke-width="2.5"/>'
+ h+=line(cx,156,cx+scale*p.d,156-scale*p.s,gray,2,'stroke-dasharray="4 4"')+dot(cx+scale*p.d,156-scale*p.s,gray)
+ h+=line(2*cx-X,312-Y,X,Y,orange,2)+dot(cx,156,'#193844',3)+dot(2*cx-X,312-Y,orange,4)+dot(X,Y,orange,7)
+ return '<svg id="circle" viewBox="0 0 360 320" role="img" aria-label="Mohr circle in MPa">'+h+label(180,316,'2θ = '+fmt(2*a)+'°   ·   R = '+fmt(p.r)+' MPa')+'</svg>'
+}
+function element(a){
+ const u=(a%360)*rad
+ let h=line(16,160,344,160)+line(180,15,180,301)+label(346,151,'x')+label(191,15,'y')
+ h+='<g transform="translate(180 160) rotate('+(-a%360)+')"><rect x="-65" y="-65" width="130" height="130" fill="#e2f4ef" stroke="'+teal+'" stroke-width="2"/>'
+ const peak=Math.max(abs(p.n),abs(p.t),abs(p.q))||1
+ for(let i=0;i<4;i++){
+ const v=i%2?p.t:p.n,L=16+30*abs(v)/peak,D=Math.sign(p.q)*(12+24*abs(p.q)/peak)
+ h+='<g transform="rotate('+(-90*i)+')">'
+ if(abs(v)>peak*1e-12)h+=v>0?arrow(65,0,65+L,0,teal):arrow(65+L,0,65,0,teal)
+ if(abs(p.q)>peak*1e-12)h+=arrow(79,i%2?-D:D,79,i%2?D:-D,orange)
+ h+='</g>'
+ }
+ h+='</g>'+label(180+127*cos(u),165-127*sin(u),'+n',teal)+label(180-127*sin(u),165-127*cos(u),'+t',teal)
+ return '<svg viewBox="0 0 360 320" role="img" aria-label="Rotated stress element">'+h+label(180,316,'θ = '+fmt(a)+'°')+'</svg>'
+}
+const names={hi:'σ₁',lo:'σ₂',a:'θ₁',b:'θ₂',r:'τ max',n:'σn',t:'σt',q:'τnt',ex:'εx',ey:'εy',g:'γxy',e1:'ε₁',e2:'ε₂',ea:'θε₁',eb:'θε₂'}
+const unit=k=>['a','b','ea','eb'].includes(k)?'°':k==='g'?'µrad':k.startsWith('e')?'µε':'MPa'
+const fields=['σx (MPa)','σy (MPa)','τxy (MPa)','θ (°)'],gauges=['Layout','A (µε)','B (µε)','C (µε)','E (GPa)','ν','θ (°)']
+function validate(){
+ let count=0,total=0
+ let body=examples.map(([name,args,expected,work],i)=>{
+ const actual=(i<2?stress:rosette)(...args)
+ let rows=Object.entries(expected).map(([k,v])=>{
+ const ok=actual[k]!==null&&abs(actual[k]-v)<1e-5
+ count+=Number(ok);total++
+ return '<tr><td>'+names[k]+' ('+unit(k)+')</td><td>'+fmt(v,6)+'</td><td>'+fmt(actual[k],6)+'</td><td class="'+(ok?'ok':'bad')+'">'+(ok?'Pass':'Fail')+'</td></tr>'
+ }).join('')
+ return '<details '+(i===0?'open':'')+'><summary>0'+(i+1)+' &nbsp; '+name+'</summary><p class="note">'+args.map((v,j)=>(i<2?fields:gauges)[j]+' = '+v).join(' · ')+'</p><p>'+work+'</p><table><tr><th>Quantity</th><th>Hand</th><th>Computed</th><th>Check</th></tr>'+rows+'</table><br><button class="action" onclick="openCase('+i+')">Explore case ↗</button></details>'
+ }).join('')
+ $('checks').innerHTML='<h1>'+count+' / '+total+' checks passed</h1><p>Four fixed examples compare hand calculations with the live solver. Absolute tolerance is 0.00001 in each listed unit.</p>'+body
+}
+function openCase(i){
+ mode=i<2?0:i<4?1:2
+ document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',mode===j))
+ $('checks').hidden=mode!==2;$('workspace').hidden=mode===2
+ if(mode===2)return validate()
+ const args=examples[i][1]
+ $('title').textContent=mode?'Resolve gauge readings':'Transform a stress state'
+ $('fields').innerHTML=(mode?gauges:fields).slice(0,-1).map((name,j)=>'<label>'+name+(mode&&j===0?'<select id="type"><option value="rect">Rectangular · 45°</option><option value="delta">Delta · 60°</option></select>':'<input type="number" step="any" value="'+args[j]+'">')+'</label>').join('')
+ if(mode)$('type').value=args[0]
+ $('angle').value=args.at(-1);render()
+}
+function render(){
+ const a=$('angle').valueAsNumber,values=Array.from(document.querySelectorAll('#fields input'),e=>e.valueAsNumber)
+ $('error').textContent='';$('gauge').innerHTML=''
+ function invalid(msg){$('error').textContent=msg;$('results').innerHTML='';p=null}
+ if(![a,...values].every(Number.isFinite))return invalid('Enter a number in every field.')
+ if(mode&&(values[3]<=0||values[4]<=-1||values[4]>=.5))return invalid('Use E > 0 GPa and −1 < ν < 0.5.')
+ p=mode?rosette($('type').value,...values,a):stress(...values,a)
+ if(Object.values(p).some(v=>v!==null&&!Number.isFinite(v)))return invalid('These inputs exceed the numeric range.')
+ $('slider').value=abs(a)<=90?a:wrap(a)
+ if(mode){
+ const angles=$('type').value==='rect'?[0,45,90]:[0,60,120]
+ $('gauge').innerHTML='<svg viewBox="0 0 240 160">'+angles.map((d,i)=>'<g transform="translate(105 132) rotate('+(-d)+')"><rect x="10" y="-6" width="67" height="12" rx="4" fill="'+[teal,orange,'#173846'][i]+'"/></g>'+label(105+104*cos(d*rad),136-104*sin(d*rad),'ABC'[i]+d+'°')).join('')+'</svg>'
+ }
+ const tiles=keys=>'<div class="stats">'+keys.split(' ').map(k=>'<div class="metric">'+names[k]+' <small>'+unit(k)+'</small><b>'+fmt(p[k])+'</b></div>').join('')+'</div>'
+ $('results').innerHTML=(mode?'<h2>Strain components and principal strains</h2>'+tiles('ex ey g e1 e2 ea eb'):'')+'<h2>Principal stresses and maximum in-plane shear</h2>'+tiles('hi lo r a b')+'<h2>Selected plane</h2>'+tiles('n q t')+'<div class="plots"><div class="card"><h2>Mohr’s circle · MPa</h2>'+circle(a)+'<div class="sub">'+(p.r?'Drag the large orange point to rotate the plane. Grey marks the original x face.':'Equal principal stresses. Every direction is principal.')+' Centre = '+fmt(p.m)+' MPa.</div></div><div class="card"><h2>Rotated element · MPa</h2>'+element(a)+'<div class="sub"><b style="color:'+teal+'">Green</b> arrows show normal stress. <b style="color:'+orange+'">Orange</b> arrows show shear. Arrow lengths are schematic.</div></div></div>'
+ $('circle').onpointerdown=e=>{
+ if(!p.r)return
+ const inv=$('circle').getScreenCTM().inverse(),origin=cx,base=atan2(p.s,p.d)
+ const move=ev=>{const point=new DOMPoint(ev.clientX,ev.clientY).matrixTransform(inv);setAngle(wrap((base-atan2(156-point.y,point.x-origin))/rad/2))}
+ function stop(){window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',stop);window.removeEventListener('pointercancel',stop)}
+ window.addEventListener('pointermove',move);window.addEventListener('pointerup',stop);window.addEventListener('pointercancel',stop);move(e)
+ }
+}
+function setAngle(a){$('angle').value=+Number(a).toFixed(10);render()}
+$('fields').oninput=render;$('angle').oninput=render;$('slider').oninput=e=>setAngle(e.target.value)
+$('principal').onclick=()=>p&&setAngle(p.a??0);$('shear').onclick=()=>p&&setAngle(wrap((p.a??0)-45))
+$('reset').onclick=()=>openCase(mode?($('type').value==='rect'?2:3):0)
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>openCase(i*2))
+openCase(0)
+</script></html>
